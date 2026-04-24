@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personal Knowledge Manager</title>
+    <link rel="stylesheet" href="styles.css">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="locked">
+    <div class="app-container">
+        <!-- Header Section -->
+        <header>
+            <div class="header-left">
+                <h1 class="logo">
+                    <span class="logo-ai">AI</span><span class="logo-dex">Dex</span>
+                </h1>
+            </div>
+            <div class="header-right">
+                <button id="adminLoginBtn" class="theme-btn" aria-label="Admin Login">
+                    <i class="fa-solid fa-lock"></i>
+                </button>
+                <button id="themeToggle" class="theme-btn" aria-label="Toggle Dark Mode">
+                    <i class="fa-solid fa-moon"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Main Content Area -->
+        <main>
+            <!-- Sidebar / Controls -->
+            <section id="controlsSection" class="controls-section">
+                <!-- Add New Entry Form -->
+                <div class="card form-card">
+                    <h2>Add New Entry</h2>
+                    <form id="entryForm">
+                        <input type="hidden" id="entryId">
+                        <div class="form-group">
+                            <label for="title">Title</label>
+                            <input type="text" id="title" placeholder="e.g., How to learn JavaScript" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="category">Category / Tag</label>
+                            <input type="text" id="category" placeholder="e.g., Study, Coding, Personal" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="content">Details</label>
+                            <textarea id="content" rows="4" placeholder="Write your notes here..." required></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="referenceLink">Reference Link (Optional)</label>
+                            <input type="url" id="referenceLink" placeholder="e.g., https://example.com">
+                        </div>
+                        <button type="submit" class="btn-primary" id="submitBtn">Save Entry</button>
+                    </form>
+                </div>
+            </section>
+
+            <!-- Display Area -->
+            <section class="display-section">
+                <!-- Search Bar and Filter -->
+                <div class="filter-controls">
+                    <div class="search-container card">
+                        <i class="fa-solid fa-search search-icon"></i>
+                        <input type="text" id="searchBar" placeholder="Search by title, category, or content...">
+                    </div>
+                    <div class="category-filter-container card">
+                        <select id="categoryFilter" class="category-select">
+                            <option value="">All categories</option>
+                        </select>
+                        <i class="fa-solid fa-chevron-down dropdown-icon"></i>
+                    </div>
+                </div>
+
+                <!-- Entries List -->
+                <div id="entriesContainer" class="entries-grid">
+                    <!-- Entries will be injected here by JavaScript -->
+                </div>
+                
+                <div id="emptyState" class="empty-state">
+                    <i class="fa-solid fa-folder-open empty-icon"></i>
+                    <p>No entries found. Start by adding one above!</p>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script type="module" src="app.js"></script>
+</body>
+</html>

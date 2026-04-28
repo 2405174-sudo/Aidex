@@ -1,25 +1,11 @@
-// --- Firebase Setup ---
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js";
-import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-firestore.js";
-
-// TODO: PASTE YOUR FIREBASE CONFIG HERE
-// Once you paste this, the app will connect to your real-time cloud database!
-const firebaseConfig = { 
-  apiKey: "AIzaSyChyRLYuSfWnFN4Jg5_XmOC2MbSE0qCu08",
-  authDomain: "aidex-161b6.firebaseapp.com",
-  projectId: "aidex-161b6",
-  storageBucket: "aidex-161b6.firebasestorage.app",
-  messagingSenderId: "732107111455",
-  appId: "1:732107111455:web:1d0474cb34f65f2553292a",
-  measurementId: "G-RRD1C3FD2N"
-};
-
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const db = getFirestore(app);
+// --- Supabase Setup ---
+const { createClient } = supabase;
+const supabaseUrl = 'https://fonbrczaaztsgzeskamz.supabase.co';
+const supabaseKey = 'sb_publishable_zhZ6Uczei0-dFH9Ykp-Ghw_-UtPyxKf';
+const supabaseClient = createClient(supabaseUrl, supabaseKey);
 
 // --- State Management ---
-// We now use Firebase instead of localStorage. This array will be populated by Firebase.
+// We now use Supabase!
 let entries = [];
 
 // --- DOM Elements ---
@@ -81,27 +67,40 @@ adminLoginBtn.addEventListener('click', () => {
     }
 });
 
-// --- Database Real-Time Listener ---
+// --- Database Functions ---
 
-// Listen to Firestore for real-time updates across all devices
-try {
-    onSnapshot(collection(db, "knowledge_entries"), (snapshot) => {
-        entries = [];
-        snapshot.forEach((doc) => {
-            entries.push({ id: doc.id, ...doc.data() });
-        });
-        
-        // Sort newest first
-        entries.sort((a, b) => b.createdAt - a.createdAt);
-        
+// 1. Fetch entries from Supabase on load
+async function fetchEntries() {
+    try {
+        const { data, error } = await supabaseClient
+            .from('knowledge_entries')
+            .select('*')
+            .order('createdat', { ascending: false }); // Sort newest first
+            
+        if (error) {
+            console.error("Supabase fetch error:", error);
+            return;
+        }
+
+        // Map postgres lowercase columns back to our camelCase app format
+        entries = (data || []).map(d => ({
+            id: d.id,
+            title: d.title,
+            category: d.category,
+            content: d.content,
+            referenceLink: d.referencelink,
+            createdAt: d.createdat
+        }));
+
         updateCategoryDropdown();
-        handleSearch(); // Renders the entries based on current search state
-    }, (error) => {
-        console.error("Firebase Snapshot Error (Check if your config is set up!):", error);
-    });
-} catch (e) {
-    console.error("Firebase not configured correctly yet. Please update firebaseConfig.");
+        handleSearch(); // Renders the entries
+    } catch (e) {
+        console.error("Error connecting to Supabase:", e);
+    }
 }
+
+// Fetch immediately
+fetchEntries();
 
 // --- Core UI Functions ---
 
@@ -140,7 +139,7 @@ function renderEntries(entriesToRender = entries) {
                     <i class="fa-solid fa-link"></i> View Reference Link
                 </a>` : '';
 
-            // Notice we use window.editEntry and window.deleteEntry because we are using ES modules
+            // Note: window.editEntry and window.deleteEntry are exposed globally below
             card.innerHTML = `
                 <div class="entry-header">
                     <h3 class="entry-title">${escapeHTML(entry.title)}</h3>
@@ -203,24 +202,33 @@ entryForm.addEventListener('submit', async function(e) {
     try {
         if (id) {
             // Update existing entry
-            const entryRef = doc(db, "knowledge_entries", id);
-            await updateDoc(entryRef, {
-                title,
-                category,
-                content,
-                referenceLink,
-                updatedAt: new Date().getTime()
-            });
+            const { error } = await supabaseClient
+                .from('knowledge_entries')
+                .update({ 
+                    title: title, 
+                    category: category, 
+                    content: content, 
+                    referencelink: referenceLink // postgres lowercase
+                })
+                .eq('id', id);
+
+            if (error) throw error;
             submitBtn.textContent = 'Save Entry';
         } else {
             // Add new entry
-            await addDoc(collection(db, "knowledge_entries"), {
-                title,
-                category,
-                content,
-                referenceLink,
-                createdAt: new Date().getTime()
-            });
+            const newEntry = {
+                title: title,
+                category: category,
+                content: content,
+                referencelink: referenceLink, // postgres lowercase
+                createdat: new Date().getTime() // postgres lowercase
+            };
+            
+            const { error } = await supabaseClient
+                .from('knowledge_entries')
+                .insert([newEntry]);
+                
+            if (error) throw error;
         }
 
         // Reset form
@@ -229,23 +237,37 @@ entryForm.addEventListener('submit', async function(e) {
         if(searchBar.value !== '') {
             searchBar.value = '';
         }
+
+        // Refresh data from database
+        await fetchEntries();
+
     } catch (error) {
         console.error("Error saving entry:", error);
-        alert("Error saving entry. Did you paste your firebaseConfig keys?");
+        alert("Error saving entry. Check console.");
     }
 });
 
+// Delete Entry (attached to window since we are in a module)
 window.deleteEntry = async function(id) {
     if (confirm('Are you sure you want to delete this entry?')) {
         try {
-            await deleteDoc(doc(db, "knowledge_entries", id));
+            const { error } = await supabaseClient
+                .from('knowledge_entries')
+                .delete()
+                .eq('id', id);
+                
+            if (error) throw error;
+            
+            // Refresh data
+            await fetchEntries();
         } catch (error) {
             console.error("Error deleting:", error);
-            alert("Error deleting entry. Did you paste your firebaseConfig keys?");
+            alert("Error deleting entry.");
         }
     }
 }
 
+// Edit Entry (attached to window)
 window.editEntry = function(id) {
     const entry = entries.find(e => e.id === id);
     if (entry) {

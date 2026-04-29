@@ -5,15 +5,36 @@ const supabaseKey = 'sb_publishable_zhZ6Uczei0-dFH9Ykp-Ghw_-UtPyxKf';
 const supabaseClient = createClient(supabaseUrl, supabaseKey);
 
 // --- State Management ---
-// We now use Supabase!
 let entries = [];
+let currentFilteredEntries = [];
+let currentPage = 1;
+const ITEMS_PER_PAGE = 12;
+
+// --- Color Palette for Categories ---
+const CATEGORY_COLORS = [
+    { bg: 'rgba(59, 130, 246, 0.15)', text: '#3b82f6' }, // Blue
+    { bg: 'rgba(16, 185, 129, 0.15)', text: '#10b981' }, // Emerald
+    { bg: 'rgba(244, 63, 94, 0.15)', text: '#f43f5e' },  // Rose
+    { bg: 'rgba(139, 92, 246, 0.15)', text: '#8b5cf6' }, // Violet
+    { bg: 'rgba(245, 158, 11, 0.15)', text: '#f59e0b' }, // Amber
+    { bg: 'rgba(14, 165, 233, 0.15)', text: '#0ea5e9' }, // Sky
+];
+
+function getCategoryColor(categoryName) {
+    let hash = 0;
+    for (let i = 0; i < categoryName.length; i++) {
+        hash = categoryName.charCodeAt(i) + ((hash << 5) - hash);
+    }
+    const index = Math.abs(hash) % CATEGORY_COLORS.length;
+    return CATEGORY_COLORS[index];
+}
 
 // --- DOM Elements ---
 const entryForm = document.getElementById('entryForm');
 const entryIdInput = document.getElementById('entryId');
 const titleInput = document.getElementById('title');
 const categoryInput = document.getElementById('category');
-const contentInput = document.getElementById('content');
+const imageInput = document.getElementById('imageInput');
 const referenceLinkInput = document.getElementById('referenceLink');
 const entriesContainer = document.getElementById('entriesContainer');
 const emptyState = document.getElementById('emptyState');
@@ -22,6 +43,20 @@ const categoryFilter = document.getElementById('categoryFilter');
 const themeToggle = document.getElementById('themeToggle');
 const adminLoginBtn = document.getElementById('adminLoginBtn');
 const submitBtn = document.getElementById('submitBtn');
+const loadMoreBtn = document.getElementById('loadMoreBtn'); // NEW
+
+// --- Quill Rich Text Initialization ---
+const quill = new Quill('#editor-container', {
+    theme: 'snow',
+    placeholder: 'Write your notes here...',
+    modules: {
+        toolbar: [
+            ['bold', 'italic', 'underline'],
+            [{ 'list': 'ordered'}, { 'list': 'bullet' }],
+            ['clean']
+        ]
+    }
+});
 
 // --- Theme Management ---
 const savedTheme = localStorage.getItem('theme');
@@ -49,13 +84,11 @@ const ADMIN_PASSWORD = 'Virat@12';
 
 adminLoginBtn.addEventListener('click', () => {
     if (isAdmin) {
-        // Log out
         isAdmin = false;
         document.body.classList.remove('unlocked');
         document.body.classList.add('locked');
         alert('Logged out. The site is now in Read-Only mode.');
     } else {
-        // Prompt for password
         const password = prompt('Enter Admin Password to enable editing:');
         if (password === ADMIN_PASSWORD) {
             isAdmin = true;
@@ -67,43 +100,76 @@ adminLoginBtn.addEventListener('click', () => {
     }
 });
 
-// --- Database Functions ---
+// --- Skeletons ---
+function showSkeletons() {
+    entriesContainer.innerHTML = '';
+    emptyState.style.display = 'none';
+    loadMoreBtn.style.display = 'none';
+    for (let i = 0; i < 6; i++) {
+        entriesContainer.innerHTML += `
+            <div class="card entry-card" style="display: block;">
+                <div class="entry-header-wrapper">
+                    <div class="entry-image-container skeleton"></div>
+                    <div class="entry-title-area">
+                        <div class="skeleton skeleton-title"></div>
+                        <div class="skeleton skeleton-badge"></div>
+                    </div>
+                </div>
+                <div class="skeleton skeleton-text"></div>
+                <div class="skeleton skeleton-text"></div>
+                <div class="skeleton skeleton-text short"></div>
+            </div>
+        `;
+    }
+}
 
-// 1. Fetch entries from Supabase on load
+// --- Database Functions ---
 async function fetchEntries() {
+    showSkeletons();
     try {
         const { data, error } = await supabaseClient
             .from('knowledge_entries')
             .select('*')
-            .order('createdat', { ascending: false }); // Sort newest first
+            .order('createdat', { ascending: false });
             
         if (error) {
             console.error("Supabase fetch error:", error);
             return;
         }
 
-        // Map postgres lowercase columns back to our camelCase app format
         entries = (data || []).map(d => ({
             id: d.id,
             title: d.title,
             category: d.category,
             content: d.content,
             referenceLink: d.referencelink,
-            createdAt: d.createdat
+            createdAt: d.createdat,
+            image: d.image,
+            upvotes: d.upvotes || 0 // NEW
         }));
 
         updateCategoryDropdown();
-        handleSearch(); // Renders the entries
+        
+        // Check for direct share link
+        const urlParams = new URLSearchParams(window.location.search);
+        const directToolId = urlParams.get('tool');
+        
+        if (directToolId) {
+            currentFilteredEntries = entries.filter(e => e.id === directToolId);
+            // Clean up the URL so search works normally afterwards
+            window.history.replaceState({}, document.title, window.location.pathname);
+            renderEntries(true);
+        } else {
+            handleSearch(); 
+        }
     } catch (e) {
         console.error("Error connecting to Supabase:", e);
     }
 }
 
-// Fetch immediately
 fetchEntries();
 
 // --- Core UI Functions ---
-
 function updateCategoryDropdown() {
     const uniqueCategories = [...new Set(entries.map(e => e.category))].sort();
     const currentSelection = categoryFilter.value;
@@ -122,106 +188,225 @@ function updateCategoryDropdown() {
     }
 }
 
-function renderEntries(entriesToRender = entries) {
-    entriesContainer.innerHTML = '';
+loadMoreBtn.addEventListener('click', () => {
+    currentPage++;
+    renderEntries(false); // false = append to existing HTML
+});
 
-    if (entriesToRender.length === 0) {
+window.hasUpvoted = function(id) {
+    return localStorage.getItem('upvoted_' + id) === 'true';
+}
+
+function renderEntries(reset = true) {
+    if (reset) {
+        entriesContainer.innerHTML = '';
+        currentPage = 1;
+    }
+
+    if (currentFilteredEntries.length === 0) {
         emptyState.style.display = 'block';
+        loadMoreBtn.style.display = 'none';
+        return;
     } else {
         emptyState.style.display = 'none';
+    }
+    
+    const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
+    const endIndex = startIndex + ITEMS_PER_PAGE;
+    const paginatedEntries = currentFilteredEntries.slice(startIndex, endIndex);
+    
+    paginatedEntries.forEach(entry => {
+        const card = document.createElement('div');
+        card.className = 'card entry-card';
         
-        entriesToRender.forEach(entry => {
-            const card = document.createElement('div');
-            card.className = 'card entry-card';
-            
-            const refLinkHtml = entry.referenceLink ? 
-                `<a href="${escapeHTML(entry.referenceLink)}" target="_blank" rel="noopener noreferrer" class="reference-block">
-                    <i class="fa-solid fa-link"></i> View Reference Link
-                </a>` : '';
+        const refLinkHtml = entry.referenceLink ? 
+            `<a href="${escapeHTML(entry.referenceLink)}" target="_blank" rel="noopener noreferrer" class="reference-block">
+                <i class="fa-solid fa-link"></i> View Reference Link
+            </a>` : '';
 
-            // Note: window.editEntry and window.deleteEntry are exposed globally below
-            card.innerHTML = `
-                <div class="entry-header">
-                    <h3 class="entry-title">${escapeHTML(entry.title)}</h3>
+        const imageHtml = entry.image ? 
+            `<div class="entry-image-container"><img src="${entry.image}" class="entry-image" alt="Logo"></div>` : '';
+
+        const colors = getCategoryColor(entry.category || '');
+        const isUpvoted = window.hasUpvoted(entry.id);
+
+        card.innerHTML = `
+            <div class="entry-header-wrapper">
+                ${imageHtml}
+                <div class="entry-title-area">
+                    <div class="entry-header">
+                        <h3 class="entry-title">${escapeHTML(entry.title)}</h3>
+                    </div>
+                    <span class="entry-category" style="background-color: ${colors.bg}; color: ${colors.text}; border: 1px solid ${colors.text}40;">
+                        ${escapeHTML(entry.category)}
+                    </span>
                 </div>
-                <span class="entry-category">${escapeHTML(entry.category)}</span>
-                <div class="entry-content">${linkify(escapeHTML(entry.content))}</div>
-                ${refLinkHtml}
-                <div class="entry-actions">
-                    <button class="btn-icon btn-edit" onclick="window.editEntry('${entry.id}')" aria-label="Edit">
-                        <i class="fa-solid fa-pen"></i>
-                    </button>
-                    <button class="btn-icon btn-delete" onclick="window.deleteEntry('${entry.id}')" aria-label="Delete">
-                        <i class="fa-solid fa-trash"></i>
-                    </button>
-                </div>
-            `;
+            </div>
+            <div class="entry-content ql-editor" style="padding: 0;">${entry.content}</div>
+            ${refLinkHtml}
             
-            entriesContainer.appendChild(card);
-        });
+            <!-- Public Actions (Visible to everyone) -->
+            <div class="public-actions">
+                <button id="upvote-btn-${entry.id}" class="action-btn upvote-btn ${isUpvoted ? 'upvoted' : ''}" onclick="window.toggleUpvote('${entry.id}')">
+                    <i class="${isUpvoted ? 'fa-solid' : 'fa-regular'} fa-heart"></i>
+                    <span id="upvote-count-${entry.id}">${entry.upvotes}</span>
+                </button>
+                <button class="action-btn share-btn" onclick="window.shareEntry('${entry.id}')">
+                    <i class="fa-solid fa-share-nodes"></i> Share
+                </button>
+            </div>
+
+            <!-- Admin Actions (Hidden by default CSS) -->
+            <div class="entry-actions">
+                <button class="btn-icon btn-edit" onclick="window.editEntry('${entry.id}')" aria-label="Edit">
+                    <i class="fa-solid fa-pen"></i>
+                </button>
+                <button class="btn-icon btn-delete" onclick="window.deleteEntry('${entry.id}')" aria-label="Delete">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </div>
+        `;
+        
+        entriesContainer.appendChild(card);
+    });
+
+    if (endIndex >= currentFilteredEntries.length) {
+        loadMoreBtn.style.display = 'none';
+    } else {
+        loadMoreBtn.style.display = 'inline-block';
     }
 }
 
 function escapeHTML(str) {
     if (!str) return '';
     return str.replace(/[&<>'"]/g, 
-        tag => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            "'": '&#39;',
-            '"': '&quot;'
-        }[tag] || tag)
+        tag => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[tag] || tag)
     );
 }
 
-function linkify(text) {
-    if (!text) return '';
-    const urlRegex = /(https?:\/\/[^\s]+)/g;
-    return text.replace(urlRegex, function(url) {
-        return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="content-link">${url}</a>`;
+function getBase64(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = error => reject(error);
+    });
+}
+
+// --- Public Actions (Upvote / Share) ---
+window.toggleUpvote = async function(id) {
+    const entry = entries.find(e => e.id === id);
+    if (!entry) return;
+    
+    const isUpvoted = window.hasUpvoted(id);
+    const newCount = isUpvoted ? Math.max(0, entry.upvotes - 1) : entry.upvotes + 1;
+    
+    // Update Local State
+    entry.upvotes = newCount;
+    if (isUpvoted) {
+        localStorage.removeItem('upvoted_' + id);
+    } else {
+        localStorage.setItem('upvoted_' + id, 'true');
+    }
+    
+    // Update UI instantly
+    const btn = document.getElementById('upvote-btn-' + id);
+    const icon = btn.querySelector('i');
+    const countSpan = document.getElementById('upvote-count-' + id);
+    
+    countSpan.textContent = newCount;
+    if (isUpvoted) {
+        btn.classList.remove('upvoted');
+        icon.classList.remove('fa-solid');
+        icon.classList.add('fa-regular');
+    } else {
+        btn.classList.add('upvoted');
+        icon.classList.remove('fa-regular');
+        icon.classList.add('fa-solid');
+    }
+    
+    // Update Supabase
+    try {
+        await supabaseClient
+            .from('knowledge_entries')
+            .update({ upvotes: newCount })
+            .eq('id', id);
+    } catch (err) {
+        console.error("Error updating upvote:", err);
+    }
+}
+
+window.shareEntry = function(id) {
+    const url = window.location.origin + window.location.pathname + '?tool=' + id;
+    navigator.clipboard.writeText(url).then(() => {
+        const toast = document.getElementById('toast');
+        toast.classList.add('show');
+        setTimeout(() => {
+            toast.classList.remove('show');
+        }, 3000);
+    }).catch(err => {
+        console.error('Failed to copy: ', err);
+        alert('Failed to copy link. Please try again.');
     });
 }
 
 // --- Database Write Functions ---
-
 entryForm.addEventListener('submit', async function(e) {
     e.preventDefault(); 
 
     const title = titleInput.value.trim();
     const category = categoryInput.value.trim();
-    const content = contentInput.value.trim();
+    const content = quill.root.innerHTML.trim();
     const referenceLink = referenceLinkInput.value.trim();
     const id = entryIdInput.value;
 
-    if (!title || !category || !content) {
-        alert('Please fill in all fields');
+    if (!title || !category || content === '<p><br></p>') {
+        alert('Please fill in all required fields (Title, Category, Details)');
         return;
+    }
+
+    let imageBase64 = null;
+    if (imageInput.files.length > 0) {
+        try {
+            const file = imageInput.files[0];
+            if (file.size > 1048576) {
+                alert("Please select an image smaller than 1MB to save space in the database.");
+                return;
+            }
+            imageBase64 = await getBase64(file);
+        } catch (err) {
+            console.error("Error reading image:", err);
+            alert("Could not process image.");
+            return;
+        }
     }
 
     try {
         if (id) {
-            // Update existing entry
+            const updatePayload = { 
+                title: title, 
+                category: category, 
+                content: content, 
+                referencelink: referenceLink
+            };
+            if (imageBase64) updatePayload.image = imageBase64;
+
             const { error } = await supabaseClient
                 .from('knowledge_entries')
-                .update({ 
-                    title: title, 
-                    category: category, 
-                    content: content, 
-                    referencelink: referenceLink // postgres lowercase
-                })
+                .update(updatePayload)
                 .eq('id', id);
 
             if (error) throw error;
             submitBtn.textContent = 'Save Entry';
         } else {
-            // Add new entry
             const newEntry = {
                 title: title,
                 category: category,
                 content: content,
-                referencelink: referenceLink, // postgres lowercase
-                createdat: new Date().getTime() // postgres lowercase
+                referencelink: referenceLink,
+                createdat: new Date().getTime(),
+                image: imageBase64,
+                upvotes: 0 // Initialize to 0
             };
             
             const { error } = await supabaseClient
@@ -231,14 +416,12 @@ entryForm.addEventListener('submit', async function(e) {
             if (error) throw error;
         }
 
-        // Reset form
         entryForm.reset();
+        quill.root.innerHTML = '';
+        imageInput.value = '';
         entryIdInput.value = '';
-        if(searchBar.value !== '') {
-            searchBar.value = '';
-        }
+        if(searchBar.value !== '') searchBar.value = '';
 
-        // Refresh data from database
         await fetchEntries();
 
     } catch (error) {
@@ -247,7 +430,6 @@ entryForm.addEventListener('submit', async function(e) {
     }
 });
 
-// Delete Entry (attached to window since we are in a module)
 window.deleteEntry = async function(id) {
     if (confirm('Are you sure you want to delete this entry?')) {
         try {
@@ -257,8 +439,6 @@ window.deleteEntry = async function(id) {
                 .eq('id', id);
                 
             if (error) throw error;
-            
-            // Refresh data
             await fetchEntries();
         } catch (error) {
             console.error("Error deleting:", error);
@@ -267,15 +447,15 @@ window.deleteEntry = async function(id) {
     }
 }
 
-// Edit Entry (attached to window)
 window.editEntry = function(id) {
     const entry = entries.find(e => e.id === id);
     if (entry) {
         entryIdInput.value = entry.id;
         titleInput.value = entry.title;
         categoryInput.value = entry.category;
-        contentInput.value = entry.content;
+        quill.root.innerHTML = entry.content || '';
         referenceLinkInput.value = entry.referenceLink || '';
+        imageInput.value = '';
         
         submitBtn.textContent = 'Update Entry';
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -283,24 +463,22 @@ window.editEntry = function(id) {
 }
 
 // --- Search / Filter ---
-
 function handleSearch() {
     const searchTerm = searchBar.value.toLowerCase();
     const selectedCategory = categoryFilter.value;
     
-    const filteredEntries = entries.filter(entry => {
+    currentFilteredEntries = entries.filter(entry => {
         const titleMatch = entry.title ? entry.title.toLowerCase().includes(searchTerm) : false;
         const categoryMatchStr = entry.category ? entry.category.toLowerCase().includes(searchTerm) : false;
         const contentMatch = entry.content ? entry.content.toLowerCase().includes(searchTerm) : false;
         
         const matchesSearch = searchTerm === '' || titleMatch || categoryMatchStr || contentMatch;
-               
         const matchesCategory = selectedCategory === '' || entry.category === selectedCategory;
         
         return matchesSearch && matchesCategory;
     });
     
-    renderEntries(filteredEntries);
+    renderEntries(true);
 }
 
 searchBar.addEventListener('input', handleSearch);

@@ -9,24 +9,30 @@ let entries = [];
 let currentFilteredEntries = [];
 let currentPage = 1;
 const ITEMS_PER_PAGE = 12;
+let viewMode = localStorage.getItem('viewMode') || 'grid'; // 'grid' or 'list'
+let isAdmin = false;
+const ADMIN_PASSWORD = 'Virat@12';
 
-// --- Color Palette for Categories ---
-const CATEGORY_COLORS = [
-    { bg: 'rgba(59, 130, 246, 0.15)', text: '#3b82f6' }, // Blue
-    { bg: 'rgba(16, 185, 129, 0.15)', text: '#10b981' }, // Emerald
-    { bg: 'rgba(244, 63, 94, 0.15)', text: '#f43f5e' },  // Rose
-    { bg: 'rgba(139, 92, 246, 0.15)', text: '#8b5cf6' }, // Violet
-    { bg: 'rgba(245, 158, 11, 0.15)', text: '#f59e0b' }, // Amber
-    { bg: 'rgba(14, 165, 233, 0.15)', text: '#0ea5e9' }, // Sky
+// --- Category Colors (For Dot Badges) ---
+const DOT_COLORS = [
+    '#3b82f6', // Blue
+    '#10b981', // Emerald
+    '#ef4444', // Red/Rose
+    '#8b5cf6', // Violet
+    '#f59e0b', // Amber
+    '#0ea5e9', // Sky
+    '#ec4899', // Pink
+    '#14b8a6'  // Teal
 ];
 
-function getCategoryColor(categoryName) {
+function getCategoryDotColor(categoryName) {
+    if (!categoryName) return '#71717a';
     let hash = 0;
     for (let i = 0; i < categoryName.length; i++) {
         hash = categoryName.charCodeAt(i) + ((hash << 5) - hash);
     }
-    const index = Math.abs(hash) % CATEGORY_COLORS.length;
-    return CATEGORY_COLORS[index];
+    const index = Math.abs(hash) % DOT_COLORS.length;
+    return DOT_COLORS[index];
 }
 
 // --- DOM Elements ---
@@ -43,12 +49,31 @@ const categoryFilter = document.getElementById('categoryFilter');
 const themeToggle = document.getElementById('themeToggle');
 const adminLoginBtn = document.getElementById('adminLoginBtn');
 const submitBtn = document.getElementById('submitBtn');
-const loadMoreBtn = document.getElementById('loadMoreBtn'); // NEW
+const loadMoreBtn = document.getElementById('loadMoreBtn');
+
+// New DOM Elements
+const addEntryBtn = document.getElementById('addEntryBtn');
+const adminDrawer = document.getElementById('adminDrawer');
+const drawerOverlay = document.getElementById('drawerOverlay');
+const closeDrawerBtn = document.getElementById('closeDrawerBtn');
+const cancelBtn = document.getElementById('cancelBtn');
+const drawerTitle = document.getElementById('drawerTitle');
+
+const loginModal = document.getElementById('loginModal');
+const modalOverlay = document.getElementById('modalOverlay');
+const closeModalBtn = document.getElementById('closeModalBtn');
+const cancelLoginBtn = document.getElementById('cancelLoginBtn');
+const submitLoginBtn = document.getElementById('submitLoginBtn');
+const adminPassword = document.getElementById('adminPassword');
+const loginError = document.getElementById('loginError');
+
+const viewGridBtn = document.getElementById('viewGridBtn');
+const viewListBtn = document.getElementById('viewListBtn');
 
 // --- Quill Rich Text Initialization ---
 const quill = new Quill('#editor-container', {
     theme: 'snow',
-    placeholder: 'Write your notes here...',
+    placeholder: 'Write details and notes here...',
     modules: {
         toolbar: [
             ['bold', 'italic', 'underline'],
@@ -59,7 +84,7 @@ const quill = new Quill('#editor-container', {
 });
 
 // --- Theme Management ---
-const savedTheme = localStorage.getItem('theme');
+const savedTheme = localStorage.getItem('theme') || 'light';
 if (savedTheme === 'dark') {
     document.body.setAttribute('data-theme', 'dark');
     themeToggle.innerHTML = '<i class="fa-solid fa-sun"></i>';
@@ -78,27 +103,121 @@ themeToggle.addEventListener('click', () => {
     }
 });
 
-// --- Admin Authentication ---
-let isAdmin = false;
-const ADMIN_PASSWORD = 'Virat@12';
+// --- View Mode Management (Grid/List) ---
+function setViewMode(mode) {
+    viewMode = mode;
+    localStorage.setItem('viewMode', mode);
+    
+    if (mode === 'list') {
+        entriesContainer.classList.remove('entries-grid');
+        entriesContainer.classList.add('entries-list');
+        viewListBtn.classList.add('active');
+        viewGridBtn.classList.remove('active');
+    } else {
+        entriesContainer.classList.remove('entries-list');
+        entriesContainer.classList.add('entries-grid');
+        viewGridBtn.classList.add('active');
+        viewListBtn.classList.remove('active');
+    }
+}
+
+viewGridBtn.addEventListener('click', () => setViewMode('grid'));
+viewListBtn.addEventListener('click', () => setViewMode('list'));
+
+// Initial view mode trigger
+setViewMode(viewMode);
+
+// --- Admin Authentication (Custom Modal) ---
+function openLoginModal() {
+    loginError.style.display = 'none';
+    adminPassword.value = '';
+    loginModal.classList.add('open');
+    setTimeout(() => adminPassword.focus(), 100);
+}
+
+function closeLoginModal() {
+    loginModal.classList.remove('open');
+}
+
+function handleLoginSubmit() {
+    const password = adminPassword.value;
+    if (password === ADMIN_PASSWORD) {
+        isAdmin = true;
+        document.body.classList.remove('locked');
+        document.body.classList.add('unlocked');
+        addEntryBtn.style.display = 'inline-flex';
+        adminLoginBtn.innerHTML = '<i class="fa-solid fa-lock-open"></i>';
+        closeLoginModal();
+        showToast('Logged in as Admin. Edit mode enabled.');
+    } else {
+        loginError.style.display = 'block';
+        adminPassword.focus();
+    }
+}
+
+// Log out action
+function handleLogout() {
+    isAdmin = false;
+    document.body.classList.remove('unlocked');
+    document.body.classList.add('locked');
+    addEntryBtn.style.display = 'none';
+    adminLoginBtn.innerHTML = '<i class="fa-solid fa-lock"></i>';
+    closeAdminDrawer();
+    showToast('Logged out. Read-Only mode active.');
+}
 
 adminLoginBtn.addEventListener('click', () => {
     if (isAdmin) {
-        isAdmin = false;
-        document.body.classList.remove('unlocked');
-        document.body.classList.add('locked');
-        alert('Logged out. The site is now in Read-Only mode.');
+        handleLogout();
     } else {
-        const password = prompt('Enter Admin Password to enable editing:');
-        if (password === ADMIN_PASSWORD) {
-            isAdmin = true;
-            document.body.classList.remove('locked');
-            document.body.classList.add('unlocked');
-        } else if (password !== null) {
-            alert('Incorrect password.');
-        }
+        openLoginModal();
     }
 });
+
+closeModalBtn.addEventListener('click', closeLoginModal);
+cancelLoginBtn.addEventListener('click', closeLoginModal);
+modalOverlay.addEventListener('click', closeLoginModal);
+submitLoginBtn.addEventListener('click', handleLoginSubmit);
+adminPassword.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        handleLoginSubmit();
+    }
+});
+
+// --- Admin Drawer Management ---
+function openAdminDrawer(titleText = 'Add New Entry', buttonText = 'Save Entry') {
+    drawerTitle.textContent = titleText;
+    submitBtn.textContent = buttonText;
+    adminDrawer.classList.add('open');
+}
+
+function closeAdminDrawer() {
+    adminDrawer.classList.remove('open');
+    entryForm.reset();
+    entryIdInput.value = '';
+    quill.root.innerHTML = '';
+}
+
+addEntryBtn.addEventListener('click', () => {
+    closeAdminDrawer(); // resets
+    openAdminDrawer('Add New Entry', 'Save Entry');
+});
+
+closeDrawerBtn.addEventListener('click', closeAdminDrawer);
+cancelBtn.addEventListener('click', closeAdminDrawer);
+drawerOverlay.addEventListener('click', closeAdminDrawer);
+
+// --- Toast Utility ---
+function showToast(message) {
+    const toast = document.getElementById('toast');
+    const span = toast.querySelector('span');
+    span.textContent = message;
+    toast.classList.add('show');
+    setTimeout(() => {
+        toast.classList.remove('show');
+    }, 3000);
+}
 
 // --- Skeletons ---
 function showSkeletons() {
@@ -107,7 +226,7 @@ function showSkeletons() {
     loadMoreBtn.style.display = 'none';
     for (let i = 0; i < 6; i++) {
         entriesContainer.innerHTML += `
-            <div class="card entry-card" style="display: block;">
+            <div class="entry-card">
                 <div class="entry-header-wrapper">
                     <div class="entry-image-container skeleton"></div>
                     <div class="entry-title-area">
@@ -145,7 +264,7 @@ async function fetchEntries() {
             referenceLink: d.referencelink,
             createdAt: d.createdat,
             image: d.image,
-            upvotes: d.upvotes || 0 // NEW
+            upvotes: d.upvotes || 0
         }));
 
         updateCategoryDropdown();
@@ -156,7 +275,7 @@ async function fetchEntries() {
         
         if (directToolId) {
             currentFilteredEntries = entries.filter(e => e.id === directToolId);
-            // Clean up the URL so search works normally afterwards
+            // Clean up URL parameters so search works normally
             window.history.replaceState({}, document.title, window.location.pathname);
             renderEntries(true);
         } else {
@@ -174,7 +293,7 @@ function updateCategoryDropdown() {
     const uniqueCategories = [...new Set(entries.map(e => e.category))].sort();
     const currentSelection = categoryFilter.value;
     
-    categoryFilter.innerHTML = '<option value="">All categories</option>';
+    categoryFilter.innerHTML = '<option value="">All Categories</option>';
     
     uniqueCategories.forEach(cat => {
         const option = document.createElement('option');
@@ -217,32 +336,32 @@ function renderEntries(reset = true) {
     
     paginatedEntries.forEach(entry => {
         const card = document.createElement('div');
-        card.className = 'card entry-card';
+        card.className = 'entry-card';
         
         const refLinkHtml = entry.referenceLink ? 
             `<a href="${escapeHTML(entry.referenceLink)}" target="_blank" rel="noopener noreferrer" class="reference-block">
-                <i class="fa-solid fa-link"></i> View Reference Link
+                <i class="fa-solid fa-arrow-up-right-from-square"></i> View Link
             </a>` : '';
 
         const imageHtml = entry.image ? 
-            `<div class="entry-image-container"><img src="${entry.image}" class="entry-image" alt="Logo"></div>` : '';
+            `<div class="entry-image-container"><img src="${entry.image}" class="entry-image" alt="Logo"></div>` : 
+            `<div class="entry-image-container"><i class="fa-solid fa-file-lines" style="color: var(--text-muted);"></i></div>`;
 
-        const colors = getCategoryColor(entry.category || '');
+        const dotColor = getCategoryDotColor(entry.category || '');
         const isUpvoted = window.hasUpvoted(entry.id);
 
         card.innerHTML = `
             <div class="entry-header-wrapper">
                 ${imageHtml}
                 <div class="entry-title-area">
-                    <div class="entry-header">
-                        <h3 class="entry-title">${escapeHTML(entry.title)}</h3>
-                    </div>
-                    <span class="entry-category" style="background-color: ${colors.bg}; color: ${colors.text}; border: 1px solid ${colors.text}40;">
+                    <h3 class="entry-title">${escapeHTML(entry.title)}</h3>
+                    <span class="entry-category">
+                        <span class="category-dot" style="background-color: ${dotColor}"></span>
                         ${escapeHTML(entry.category)}
                     </span>
                 </div>
             </div>
-            <div class="entry-content ql-editor" style="padding: 0;">${entry.content}</div>
+            <div class="entry-content ql-editor" style="padding: 0; overflow: visible; height: auto;">${entry.content}</div>
             ${refLinkHtml}
             
             <!-- Public Actions (Visible to everyone) -->
@@ -339,14 +458,10 @@ window.toggleUpvote = async function(id) {
 window.shareEntry = function(id) {
     const url = window.location.origin + window.location.pathname + '?tool=' + id;
     navigator.clipboard.writeText(url).then(() => {
-        const toast = document.getElementById('toast');
-        toast.classList.add('show');
-        setTimeout(() => {
-            toast.classList.remove('show');
-        }, 3000);
+        showToast('Link copied to clipboard!');
     }).catch(err => {
         console.error('Failed to copy: ', err);
-        alert('Failed to copy link. Please try again.');
+        showToast('Failed to copy link.');
     });
 }
 
@@ -361,7 +476,7 @@ entryForm.addEventListener('submit', async function(e) {
     const id = entryIdInput.value;
 
     if (!title || !category || content === '<p><br></p>') {
-        alert('Please fill in all required fields (Title, Category, Details)');
+        showToast('Please fill in Title, Category, and Details.');
         return;
     }
 
@@ -370,13 +485,13 @@ entryForm.addEventListener('submit', async function(e) {
         try {
             const file = imageInput.files[0];
             if (file.size > 1048576) {
-                alert("Please select an image smaller than 1MB to save space in the database.");
+                showToast("Please select an image smaller than 1MB.");
                 return;
             }
             imageBase64 = await getBase64(file);
         } catch (err) {
             console.error("Error reading image:", err);
-            alert("Could not process image.");
+            showToast("Could not process image.");
             return;
         }
     }
@@ -397,7 +512,7 @@ entryForm.addEventListener('submit', async function(e) {
                 .eq('id', id);
 
             if (error) throw error;
-            submitBtn.textContent = 'Save Entry';
+            showToast('Entry updated successfully.');
         } else {
             const newEntry = {
                 title: title,
@@ -406,7 +521,7 @@ entryForm.addEventListener('submit', async function(e) {
                 referencelink: referenceLink,
                 createdat: new Date().getTime(),
                 image: imageBase64,
-                upvotes: 0 // Initialize to 0
+                upvotes: 0
             };
             
             const { error } = await supabaseClient
@@ -414,19 +529,15 @@ entryForm.addEventListener('submit', async function(e) {
                 .insert([newEntry]);
                 
             if (error) throw error;
+            showToast('New entry created successfully.');
         }
 
-        entryForm.reset();
-        quill.root.innerHTML = '';
-        imageInput.value = '';
-        entryIdInput.value = '';
-        if(searchBar.value !== '') searchBar.value = '';
-
+        closeAdminDrawer();
         await fetchEntries();
 
     } catch (error) {
         console.error("Error saving entry:", error);
-        alert("Error saving entry. Check console.");
+        showToast("Error saving entry.");
     }
 });
 
@@ -439,10 +550,11 @@ window.deleteEntry = async function(id) {
                 .eq('id', id);
                 
             if (error) throw error;
+            showToast('Entry deleted.');
             await fetchEntries();
         } catch (error) {
             console.error("Error deleting:", error);
-            alert("Error deleting entry.");
+            showToast("Error deleting entry.");
         }
     }
 }
@@ -450,6 +562,9 @@ window.deleteEntry = async function(id) {
 window.editEntry = function(id) {
     const entry = entries.find(e => e.id === id);
     if (entry) {
+        // Reset drawer form to clear old files
+        entryForm.reset();
+        
         entryIdInput.value = entry.id;
         titleInput.value = entry.title;
         categoryInput.value = entry.category;
@@ -457,8 +572,7 @@ window.editEntry = function(id) {
         referenceLinkInput.value = entry.referenceLink || '';
         imageInput.value = '';
         
-        submitBtn.textContent = 'Update Entry';
-        window.scrollTo({ top: 0, behavior: 'smooth' });
+        openAdminDrawer('Edit Entry', 'Update Entry');
     }
 }
 

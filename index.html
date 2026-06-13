@@ -3,12 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Personal Knowledge Manager</title>
+    <title>DEX. — Personal Knowledge Vault</title>
+    <!-- Favicon -->
+    <link rel="icon" href="favicon.png" type="image/png">
+    
     <link rel="stylesheet" href="styles.css">
-    <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <!-- Font Awesome for Icons -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <!-- Quill.js for Rich Text -->
@@ -20,10 +22,14 @@
         <header>
             <div class="header-left">
                 <h1 class="logo">
-                    <span class="logo-ai">AI</span><span class="logo-dex">Dex</span>
+                    DEX<span class="logo-dot">.</span>
                 </h1>
+                <span class="logo-tagline">Knowledge Vault</span>
             </div>
             <div class="header-right">
+                <button id="addEntryBtn" class="btn-add-entry" aria-label="Add New Entry" style="display: none;">
+                    <i class="fa-solid fa-plus"></i> Add Entry
+                </button>
                 <button id="adminLoginBtn" class="theme-btn" aria-label="Admin Login">
                     <i class="fa-solid fa-lock"></i>
                 </button>
@@ -35,73 +41,119 @@
 
         <!-- Main Content Area -->
         <main>
-            <!-- Sidebar / Controls -->
-            <section id="controlsSection" class="controls-section">
-                <!-- Add New Entry Form -->
-                <div class="card form-card">
-                    <h2>Add New Entry</h2>
-                    <form id="entryForm">
-                        <input type="hidden" id="entryId">
-                        <div class="form-group">
-                            <label for="title">Title</label>
-                            <input type="text" id="title" placeholder="e.g., How to learn JavaScript" required>
-                        </div>
-                        <div class="form-group">
-                            <label for="category">Category / Tag</label>
-                            <input type="text" id="category" placeholder="e.g., Study, Coding, Personal" required>
-                        </div>
-                        <div class="form-group">
-                            <label for="content">Details</label>
-                            <div id="editor-container" style="height: 150px; background: var(--bg-color); border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;"></div>
-                        </div>
-                        <div class="form-group">
-                            <label for="imageInput">Logo / Image (Optional)</label>
-                            <input type="file" id="imageInput" accept="image/*" class="file-input">
-                        </div>
-                        <div class="form-group">
-                            <label for="referenceLink">Reference Link (Optional)</label>
-                            <input type="url" id="referenceLink" placeholder="e.g., https://example.com">
-                        </div>
-                        <button type="submit" class="btn-primary" id="submitBtn">Save Entry</button>
-                    </form>
-                </div>
-            </section>
-
             <!-- Display Area -->
             <section class="display-section">
-                <!-- Search Bar and Filter -->
-                <div class="filter-controls">
-                    <div class="search-container card">
-                        <i class="fa-solid fa-search search-icon"></i>
-                        <input type="text" id="searchBar" placeholder="Search by title, category, or content...">
+                <!-- Unified Toolbar -->
+                <div class="toolbar">
+                    <div class="search-wrapper">
+                        <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                        <input type="text" id="searchBar" placeholder="Search title, content, tag...">
                     </div>
-                    <div class="category-filter-container card">
-                        <select id="categoryFilter" class="category-select">
-                            <option value="">All categories</option>
-                        </select>
-                        <i class="fa-solid fa-chevron-down dropdown-icon"></i>
+                    <div class="toolbar-actions">
+                        <div class="filter-wrapper">
+                            <select id="categoryFilter" class="category-select">
+                                <option value="">All Categories</option>
+                            </select>
+                            <i class="fa-solid fa-chevron-down select-arrow"></i>
+                        </div>
+                        <div class="view-toggle">
+                            <button id="viewGridBtn" class="view-btn active" aria-label="Grid View">
+                                <i class="fa-solid fa-grip"></i>
+                            </button>
+                            <button id="viewListBtn" class="view-btn" aria-label="List View">
+                                <i class="fa-solid fa-list"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Entries List -->
+                <!-- Entries Grid/List Container -->
                 <div id="entriesContainer" class="entries-grid">
                     <!-- Entries will be injected here by JavaScript -->
                 </div>
                 
-                <div class="load-more-container" style="text-align: center; margin-top: 30px;">
-                    <button id="loadMoreBtn" class="btn-primary" style="display: none; width: auto; padding: 12px 32px;">Load More Tools</button>
+                <div class="load-more-container">
+                    <button id="loadMoreBtn" class="btn-primary" style="display: none; width: auto; padding: 12px 32px;">Load More</button>
                 </div>
                 
                 <div id="emptyState" class="empty-state">
                     <i class="fa-solid fa-folder-open empty-icon"></i>
-                    <p>No entries found. Start by adding one above!</p>
+                    <p>No entries found. Start by adding one in admin mode!</p>
                 </div>
             </section>
         </main>
     </div>
 
+    <!-- Slide-out Admin Drawer -->
+    <div id="adminDrawer" class="drawer">
+        <div class="drawer-overlay" id="drawerOverlay"></div>
+        <div class="drawer-content">
+            <div class="drawer-header">
+                <h2 id="drawerTitle">Add New Entry</h2>
+                <button id="closeDrawerBtn" class="btn-close" aria-label="Close Drawer">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <form id="entryForm">
+                <input type="hidden" id="entryId">
+                <div class="form-group">
+                    <label for="title">Title</label>
+                    <input type="text" id="title" placeholder="e.g., How to learn JavaScript" required>
+                </div>
+                <div class="form-group">
+                    <label for="category">Category / Tag</label>
+                    <input type="text" id="category" placeholder="e.g., Study, Coding, Personal" required>
+                </div>
+                <div class="form-group">
+                    <label for="content">Details</label>
+                    <div id="editor-container" style="height: 180px; background: var(--bg-color); border-bottom-left-radius: 8px; border-bottom-right-radius: 8px;"></div>
+                </div>
+                <div class="form-group">
+                    <label for="imageInput">Logo / Image (Optional)</label>
+                    <input type="file" id="imageInput" accept="image/*" class="file-input">
+                </div>
+                <div class="form-group">
+                    <label for="referenceLink">Reference Link (Optional)</label>
+                    <input type="url" id="referenceLink" placeholder="e.g., https://example.com">
+                </div>
+                <div class="drawer-footer">
+                    <button type="button" id="cancelBtn" class="btn-secondary">Cancel</button>
+                    <button type="submit" class="btn-primary" id="submitBtn">Save Entry</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Custom Login Modal -->
+    <div id="loginModal" class="modal">
+        <div class="modal-overlay" id="modalOverlay"></div>
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Admin Unlock</h2>
+                <button id="closeModalBtn" class="btn-close" aria-label="Close Modal">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+            <div class="modal-body">
+                <p>Please enter the administrator password to unlock edit mode.</p>
+                <div class="form-group" style="margin-top: 16px;">
+                    <label for="adminPassword">Admin Password</label>
+                    <input type="password" id="adminPassword" placeholder="••••••••" required>
+                    <div id="loginError" class="error-message" style="display: none;">Incorrect password. Please try again.</div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" id="cancelLoginBtn" class="btn-secondary">Cancel</button>
+                <button type="button" id="submitLoginBtn" class="btn-primary">Unlock</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Toast Notification -->
-    <div id="toast" class="toast">Link copied to clipboard!</div>
+    <div id="toast" class="toast">
+        <i class="fa-solid fa-circle-check"></i>
+        <span>Link copied to clipboard!</span>
+    </div>
 
     <!-- Supabase SDK -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
